@@ -4,18 +4,16 @@
 
 | Ekip üyesi | Sorumluluk | İlk çalışma |
 | --- | --- | --- |
-| Arda | Sunucu ve istemci iletişimi, PDF aktarımı ve Wireshark kayıtları | Mevcut metin ve ACK akışını iki bilgisayarda denemek, PDF parçalarının sırasını ve aktarım sonu onayını tanımlamak |
-| İsmail | Anahtar paylaşımı ve performans ölçümleri | RSA-2048 ile istemci başına AES-128 anahtarı oluşturma ve paylaşma akışını geliştirmek |
-| Mehmet Şevket Akbulut | Manuel AES-128, güvenli mod entegrasyonu ve teknik rapor | Manuel AES-128 blok şifrelemesini uygulamak ve sabit bir test vektörüyle kütüphane çıktısını karşılaştırmak |
+| Arda | İstemci uygulaması. Metin ve PDF gönderme, gelen metni gösterme, PDF'yi kaydetme ve teslim onayı (ACK) gönderme | İki istemciyi çalıştırıp gönderici ve alıcı rollerini denemek. PDF'yi parçalara ayırıp alıcıda birleştirmek |
+| Mehmet Şevket Akbulut | Sunucu uygulaması. İki bağlantıyı yönetme, gelen metni gösterme veya PDF'yi kaydetme, veriyi ve ACK'yi doğru istemciye iletme | İki istemciyle şifresiz aktarımı doğrulamak. Güvenli mod için her bağlantının oturum anahtarını ayrı tutmak |
+| İsmail | Anahtar dağıtımı. RSA-2048, DH-2048, ECDH ve ML-KEM-768 yöntemlerinin istemci ve sunucu tarafını geliştirme ve ölçme | RSA-2048 ile başlamak. Her bağlantıda istemci ile sunucunun aynı AES-128 anahtarını elde ettiğini ve iki bağlantının farklı anahtarlar kullandığını doğrulamak |
 
 ## Çalışma planımız
 
-| Aşama | Ekip çalışması | Beklenen çıktı |
-| --- | --- | --- |
-| İlk ekip oturumu | Üçümüz mevcut şifresiz demoyu çalıştıracağız. Sunucu ve istemci rollerini, ileti türlerini ve ACK akışını birlikte gözden geçireceğiz. | İki bilgisayarda metin ve PDF aktarımının ilk denemesi ve şifresiz trafiğin ilk kaydı |
-| İlk geliştirme turu | Arda PDF parçalamayı, İsmail RSA anahtar paylaşımını, Mehmet manuel AES doğrulamasını paralel yürütecek. | PDF'nin alıcıda bayt düzeyinde doğrulanması, iki ayrı oturum anahtarı ve AES test vektörü sonucu |
-| İlk bütünleştirme | RSA anahtar paylaşımını ağ akışına ekleyip şifreli metin aktarımını ve ACK'yi birlikte deneyeceğiz. Ardından şifreli PDF aktarımını sınayacağız. | Sunucunun ilk istemciden aldığı veriyi çözmesi ve diğer istemcinin anahtarıyla yeniden şifreleyip iletmesi |
-| Karşılaştırma ve rapor | DH-2048, ECDH ve ML-KEM-768 aynı akışa eklenecek. Dört yöntem için onar ölçüm yapılacak ve iki bilgisayarda Wireshark kayıtları alınacak. | Anahtar üretim süresi, paylaşım süresi ve ağ baytı tablosu, iki moda ait paket kayıtları ve teknik rapor |
+1. **Şifresiz aktarım.** İlk buluşmada Mehmet bir bilgisayarda sunucuyu, Arda diğerinde iki istemciyi çalıştıracak. Bir metin ve bir PDF göndereceğiz. Gönderilen dosyayla sunucuya ve alıcıya kaydedilen kopyaları karşılaştırıp ACK'nin göndericiye ulaştığını kontrol edeceğiz. Bu deneme için iki bilgisayarda Wireshark kaydı alacağız.
+2. **RSA ile ilk güvenli bağlantı.** İsmail'in geliştirdiği anahtar dağıtımını Arda istemciye, Mehmet sunucuya bağlayacak. Önce tek bir metni aktaracağız. Sunucu mesajı gönderenin anahtarıyla çözecek, alıcının anahtarıyla şifreleyip iletecek. Ardından aynı akışı PDF parçalarıyla deneyeceğiz.
+3. **Manuel AES ve diğer yöntemler.** Mehmet manuel AES-128 uygulamasını geliştirecek. Arda ile aynı anahtar ve girdi için kütüphane çıktısıyla karşılaştıracaklar. İsmail diğer üç anahtar dağıtım yöntemini ekleyecek. Arda istemcinin başlangıcında yöntem seçimini sunacak, Mehmet sunucuyu seçilen yöntemle çalıştıracak.
+4. **Ölçümler ve rapor.** İsmail her yöntem için on ölçümün ortalamasını tek tabloda toplayacak. Arda istemci tarafındaki, Mehmet sunucu tarafındaki güvenli mod trafiğini kaydedecek. Üçümüz sonuçları şifresiz denemeyle karşılaştırıp rapora kendi bölümümüzü ekleyeceğiz.
 
 Her ekip üyesi geliştirdiği bölümü kendi dalında ve kendi hesabıyla kaydedecek. Ağ ile şifreleme kodunun birleştiği değişiklikleri ekipçe inceleyip iki istemcili demo üzerinden doğrulayacağız.
 
