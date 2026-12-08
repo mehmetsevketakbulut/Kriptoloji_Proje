@@ -1,5 +1,24 @@
 # Güvenli Haberleşme Projesi
 
+## İlk görev dağılımımız
+
+| Ekip üyesi | Sorumluluk | İlk çalışma |
+| --- | --- | --- |
+| Arda | Sunucu ve istemci iletişimi, PDF aktarımı ve Wireshark kayıtları | Mevcut metin ve ACK akışını iki bilgisayarda denemek, PDF parçalarının sırasını ve aktarım sonu onayını tanımlamak |
+| İsmail | Anahtar paylaşımı ve performans ölçümleri | RSA-2048 ile istemci başına AES-128 anahtarı oluşturma ve paylaşma akışını geliştirmek |
+| Mehmet Şevket Akbulut | Manuel AES-128, güvenli mod entegrasyonu ve teknik rapor | Manuel AES-128 blok şifrelemesini uygulamak ve sabit bir test vektörüyle kütüphane çıktısını karşılaştırmak |
+
+## Çalışma planımız
+
+| Aşama | Ekip çalışması | Beklenen çıktı |
+| --- | --- | --- |
+| İlk ekip oturumu | Üçümüz mevcut şifresiz demoyu çalıştıracağız. Sunucu ve istemci rollerini, ileti türlerini ve ACK akışını birlikte gözden geçireceğiz. | İki bilgisayarda metin ve PDF aktarımının ilk denemesi ve şifresiz trafiğin ilk kaydı |
+| İlk geliştirme turu | Arda PDF parçalamayı, İsmail RSA anahtar paylaşımını, Mehmet manuel AES doğrulamasını paralel yürütecek. | PDF'nin alıcıda bayt düzeyinde doğrulanması, iki ayrı oturum anahtarı ve AES test vektörü sonucu |
+| İlk bütünleştirme | RSA anahtar paylaşımını ağ akışına ekleyip şifreli metin aktarımını ve ACK'yi birlikte deneyeceğiz. Ardından şifreli PDF aktarımını sınayacağız. | Sunucunun ilk istemciden aldığı veriyi çözmesi ve diğer istemcinin anahtarıyla yeniden şifreleyip iletmesi |
+| Karşılaştırma ve rapor | DH-2048, ECDH ve ML-KEM-768 aynı akışa eklenecek. Dört yöntem için onar ölçüm yapılacak ve iki bilgisayarda Wireshark kayıtları alınacak. | Anahtar üretim süresi, paylaşım süresi ve ağ baytı tablosu, iki moda ait paket kayıtları ve teknik rapor |
+
+Her ekip üyesi geliştirdiği bölümü kendi dalında ve kendi hesabıyla kaydedecek. Ağ ile şifreleme kodunun birleştiği değişiklikleri ekipçe inceleyip iki istemcili demo üzerinden doğrulayacağız.
+
 ## Projenin amacı
 
 Bu projede iki istemcinin bir sunucu üzerinden metin ve PDF dosyası paylaşabildiği bir haberleşme sistemi geliştiriyoruz. Uygulamayı Python 3.11 ile yazıyoruz ve bağlantılar için TCP kullanıyoruz. Açık ve şifreli aktarım arasındaki farkı Wireshark kayıtları üzerinden incelemeyi amaçlıyoruz.
@@ -15,14 +34,6 @@ Bu projede iki istemcinin bir sunucu üzerinden metin ve PDF dosyası paylaşabi
 Güvenli modda her istemci ile sunucu arasında ayrı bir AES-128 oturum anahtarı kullanılacaktır. Sunucu gelen veriyi gönderen istemcinin oturum anahtarıyla çözecek ve alıcıya kendi oturum anahtarıyla yeniden şifreleyerek iletecektir.
 
 RSA-2048, Diffie–Hellman (2048 bit), ECDH ve ML-KEM-768 yöntemleri anahtar paylaşımı için karşılaştırılacaktır. Her yöntem için on denemede anahtar üretim süresi, anahtar paylaşım süresi ve paylaşım sırasında ağda taşınan bayt miktarı ölçülecektir. Manuel AES-128 uygulamasının çıktısı aynı girdi için kütüphane çıktısıyla karşılaştırılacaktır. Şifresiz ve şifreli aktarım kayıtları sunucu ve istemci tarafında Wireshark ile alınacaktır.
-
-## Görev dağılımı
-
-| Ekip üyesi | Sorumluluk |
-| --- | --- |
-| Arda | TCP üzerinden sunucu ve istemci iletişimi, PDF parçalama ve birleştirme, iki bilgisayarlı deneme ve Wireshark kayıtları |
-| İsmail | Dört anahtar paylaşımı yönteminin uygulanması, süre ve ağ trafiği ölçümleri |
-| Mehmet Şevket Akbulut | Manuel AES-128, kütüphane çıktısıyla doğrulama, güvenli mod entegrasyonu ve teknik raporun derlenmesi |
 
 ## Çalıştırma
 
