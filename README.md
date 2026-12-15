@@ -51,3 +51,16 @@ python proje.py send --pdf "ornek.pdf"
 ```
 
 İki bilgisayarlı kurulumda sunucu ilk bilgisayarda `python proje.py server --host 0.0.0.0` komutuyla başlatılır. İkinci bilgisayarda alıcı ve gönderici komutlarının her birine `--host SUNUCU_LAN_IP` eklenir.
+
+## Anahtar dağıtımı
+
+Anahtar dağıtımı `anahtar_dagitimi.py` içindedir. İlk yöntem RSA-2048'dir (RSA-OAEP, SHA-256). Her bağlantıda sunucu yeni bir RSA-2048 anahtar çifti üretir ve açık anahtarını gönderir. İstemci rastgele 16 baytlık AES-128 anahtarı üretir, bu anahtarı açık anahtarla şifreleyip sunucuya yollar. El sıkışma, şifreli kayıtlardan önce aynı TCP bağlantısında bir kez yapılır. İletileri uygulamanın metin, PDF ve ACK çerçevelerinden ayrıdır: bir bayt yöntem kimliği, dört bayt big-endian uzunluk ve gövde.
+
+- Sunucu: `key = await server_handshake(reader, writer)`
+- İstemci: `key = await client_handshake(reader, writer)` (bağlantı açılır açılmaz, ilk kayıttan önce)
+
+İki işlev de 16 baytlık anahtar döndürür ve terminale anahtarın SHA-256 parmak izinin ilk sekiz hanesini yazar. Aynı bağlantının iki ucunda parmak izi aynı, iki farklı bağlantıda farklı olmalıdır. İsteğe bağlı `olcum={}` sözlüğü verilirse anahtar üretim süresi, anahtar paylaşım süresi (ms) ve gönderilen/alınan bayt sayısı bu sözlüğe yazılır.
+
+```powershell
+python -m unittest -v test_anahtar_dagitimi
+```
