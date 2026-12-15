@@ -56,7 +56,21 @@ python proje.py send --pdf "ornek.pdf"
 
 Sunucu kodu `sunucu.py`, ortak TCP çerçevesi `protokol.py`, kütüphanesiz AES-128 blok işlemleri `manuel_aes.py` içindedir. Şifresiz istemcinin tek iletilik PDF aktarımı desteklenir. Sunucu ayrıca PDF başlangıcı (`B`), veri parçası (`D`) ve bitiş (`E`) iletilerini kabul eder. Başlangıç ve bitiş gövdeleri boştur. Sunucu, parçaları geçici dosyaya yazar ve bitişte PDF olarak kaydeder. Yarım kalan parçalı aktarım silinir.
 
-Güvenli sunucu `python proje.py server --secure` ile başlatılır. Bu mod için İsmail'in `anahtar_dagitimi.py` modülündeki `async server_handshake(reader, writer)` işlevi her bağlantıya yeni bir 16 baytlık anahtar döndürmelidir. Sunucu iki istemci bağlandığında iki el sıkışmasını başlatır. Gerçek anahtar paylaşımı ve güvenli istemci bağlanana kadar sunucu tarafı test istemcileriyle doğrulanabilir.
+Güvenli sunucu `python proje.py server --secure` ile başlatılır. Bu mod için İsmail'in `anahtar_dagitimi.py` modülündeki `async server_handshake(reader, writer)` işlevi her bağlantıya yeni bir 16 baytlık anahtar döndürmelidir. Sunucu iki istemci bağlandığında iki el sıkışmasını başlatır. İstemci, aynı modülden `async client_handshake(reader, writer)` çağırır ve her bağlantı için 16 baytlık yeni bir anahtar bekler. Bu işlev adı geçicidir. Anahtar dağıtım modülü gelene kadar güvenli mod yalnızca test anahtarlarıyla sınanmıştır.
+
+İki ayrı terminalde önce alıcıyı, sonra göndericiyi başlatın. İki bilgisayarda çalışırken sunucuya `--host 0.0.0.0`, her iki istemciye de `--host SUNUCU_LAN_IP` ekleyin.
+
+```bash
+python3 proje.py receive --secure
+python3 proje.py send --secure --text "Merhaba"
+```
+
+PDF için alıcıyı yeniden başlatın ve yeni bir çıktı adı seçin. İstemci iki modda da PDF’yi 64 KiB parçalarla gönderir. Alıcı bitiş iletisini alıp dosyayı kaydettikten sonra ACK gönderir.
+
+```bash
+python3 proje.py receive --secure --output alinan.pdf
+python3 proje.py send --secure --pdf ornek.pdf
+```
 
 Arda'nın istemcisi ve sunucu aynı kayıt biçimini kullanır. Başlık, bir bayt ileti türü ve dört bayt big-endian gövde uzunluğudur. Güvenli modda gövde AES-128-GCM şifreli verisi ve 16 baytlık doğrulama etiketidir. Tür baytı ek doğrulanan veridir. Her bağlantı ve yön için sayaç sıfırdan başlar ve her kayıtta bir artar. 12 baytlık nonce, istemciden gönderimde ASCII `CLNT`, sunucudan gönderimde `SRVR` ve ardından sekiz baytlık big-endian sayaçtan oluşur. ACK dahil tüm kayıtlar aynı kurala uyar. Her yeni oturumda yeni anahtar kullanılır.
 
