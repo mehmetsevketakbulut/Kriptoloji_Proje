@@ -51,3 +51,20 @@ python proje.py send --pdf "ornek.pdf"
 ```
 
 İki bilgisayarlı kurulumda sunucu ilk bilgisayarda `python proje.py server --host 0.0.0.0` komutuyla başlatılır. İkinci bilgisayarda alıcı ve gönderici komutlarının her birine `--host SUNUCU_LAN_IP` eklenir.
+
+## Sunucu uygulaması ve entegrasyon
+
+Sunucu kodu `sunucu.py`, ortak TCP çerçevesi `protokol.py`, kütüphanesiz AES-128 blok işlemleri `manuel_aes.py` içindedir. Şifresiz istemcinin tek iletilik PDF aktarımı desteklenir. Sunucu ayrıca PDF başlangıcı (`B`), veri parçası (`D`) ve bitiş (`E`) iletilerini kabul eder. Başlangıç ve bitiş gövdeleri boştur. Sunucu, parçaları geçici dosyaya yazar ve bitişte PDF olarak kaydeder. Yarım kalan parçalı aktarım silinir.
+
+Güvenli sunucu `python proje.py server --secure` ile başlatılır. Bu mod için İsmail'in `anahtar_dagitimi.py` modülündeki `async server_handshake(reader, writer)` işlevi her bağlantıya yeni bir 16 baytlık anahtar döndürmelidir. Sunucu iki istemci bağlandığında iki el sıkışmasını başlatır. Gerçek anahtar paylaşımı ve güvenli istemci bağlanana kadar sunucu tarafı test istemcileriyle doğrulanabilir.
+
+Arda'nın istemcisi ve sunucu aynı kayıt biçimini kullanır. Başlık, bir bayt ileti türü ve dört bayt big-endian gövde uzunluğudur. Güvenli modda gövde AES-128-GCM şifreli verisi ve 16 baytlık doğrulama etiketidir. Tür baytı ek doğrulanan veridir. Her bağlantı ve yön için sayaç sıfırdan başlar ve her kayıtta bir artar. 12 baytlık nonce, istemciden gönderimde ASCII `CLNT`, sunucudan gönderimde `SRVR` ve ardından sekiz baytlık big-endian sayaçtan oluşur. ACK dahil tüm kayıtlar aynı kurala uyar. Her yeni oturumda yeni anahtar kullanılır.
+
+### Yerel doğrulama
+
+```powershell
+python -m pip install cryptography
+python -m unittest -v test_sunucu
+```
+
+Manuel AES testi, 16 baytlık tek blok üzerinde IV ve padding kullanmadan bilinen AES-128 test vektörünü ve kütüphanenin ECB blok çıktısını karşılaştırır. Ağ aktarımı ise GCM kullanır. Sunucu testi iki ayrı oturum anahtarıyla metin, parçalı PDF, ters yönde ACK ve geçersiz doğrulama etiketi durumunu sınar. Test anahtarları her çalıştırmada yeniden üretilir. Bu test için iki bağlantı aynı bilgisayarda açılır.

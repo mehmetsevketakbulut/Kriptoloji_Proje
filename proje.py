@@ -1,76 +1,8 @@
 import argparse
 import asyncio
-import struct
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-
-
-HEADER = struct.Struct("!cI")
-MAX_PAYLOAD = 32 * 1024 * 1024
-
-
-async def read_frame(reader):
-    kind, size = HEADER.unpack(await reader.readexactly(HEADER.size))
-    if kind not in (b"T", b"P", b"A") or size > MAX_PAYLOAD:
-        raise ValueError("Geçersiz çerçeve.")
-    if kind == b"A" and size != 0:
-        raise ValueError("ACK gövdesi boş olmalı.")
-    return kind, await reader.readexactly(size)
-
-
-async def write_frame(writer, kind, payload=b""):
-    if len(payload) > MAX_PAYLOAD:
-        raise ValueError("İleti en fazla 32 MiB olabilir.")
-    writer.write(HEADER.pack(kind, len(payload)))
-    writer.write(payload)
-    await writer.drain()
-
-
-async def close(writer):
-    writer.close()
-    await writer.wait_closed()
-
-
-async def relay(reader, destination):
-    while True:
-        kind, payload = await read_frame(reader)
-        if kind == b"T":
-            print("Metin:", payload.decode("utf-8"), flush=True)
-        elif kind == b"P":
-            with NamedTemporaryFile(dir=".", prefix="sunucu-", suffix=".pdf", delete=False) as output:
-                output.write(payload)
-            print(f"PDF kaydedildi: {output.name} ({len(payload)} bayt).", flush=True)
-        await write_frame(destination, kind, payload)
-
-
-async def serve(host, port):
-    pending = asyncio.Queue(maxsize=2)
-
-    def accept(reader, writer):
-        if pending.full():
-            writer.close()
-            return
-        pending.put_nowait((reader, writer))
-
-    server = await asyncio.start_server(accept, host, port)
-    async with server:
-        print(f"Dinleniyor: {server.sockets[0].getsockname()}", flush=True)
-        while True:
-            first_reader, first_writer = await pending.get()
-            second_reader, second_writer = await pending.get()
-            tasks = [
-                asyncio.create_task(relay(first_reader, second_writer)),
-                asyncio.create_task(relay(second_reader, first_writer)),
-            ]
-            try:
-                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                for task in tasks:
-                    task.cancel()
-                for result in await asyncio.gather(*tasks, return_exceptions=True):
-                    if isinstance(result, Exception) and not isinstance(result, asyncio.IncompleteReadError):
-                        print(f"Oturum hatası: {result}", flush=True)
-                await asyncio.gather(close(first_writer), close(second_writer), return_exceptions=True)
+from protokol import MAX_PAYLOAD, close, read_frame, write_frame
+from sunucu import serve
 
 
 async def client(args):
@@ -108,6 +40,8 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("--host", default="127.0.0.1")
         command.add_argument("--port", type=int, default=8765)
+        if name == "server":
+            command.add_argument("--secure", action="store_true", help="Oturum anahtarıyla AES-GCM kullan")
         if name == "send":
             payload = command.add_mutually_exclusive_group(required=True)
             payload.add_argument("--text")
@@ -118,7 +52,13 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "server":
-            asyncio.run(serve(args.host, args.port))
+            establish_key = None
+            if args.secure:
+                try:
+                    from anahtar_dagitimi import server_handshake as establish_key
+                except ImportError as error:
+                    parser.exit(1, f"Anahtar dağıtım modülü yüklenemedi: {error}\n")
+            asyncio.run(serve(args.host, args.port, establish_key))
         else:
             asyncio.run(client(args))
     except (OSError, EOFError, ValueError) as error:
