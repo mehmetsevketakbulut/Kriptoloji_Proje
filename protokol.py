@@ -25,3 +25,28 @@ async def write_frame(writer, kind, payload=b"", *, encrypted=False):
 async def close(writer):
     writer.close()
     await writer.wait_closed()
+
+
+class SecureChannel:
+    def __init__(self, key, *, client=False):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        if len(key) != 16:
+            raise ValueError("Oturum anahtarı 16 bayt olmalı.")
+        self.cipher = AESGCM(key)
+        self.incoming = b"SRVR" if client else b"CLNT"
+        self.outgoing = b"CLNT" if client else b"SRVR"
+        self.received = 0
+        self.sent = 0
+
+    def decrypt(self, kind, data):
+        nonce = self.incoming + self.received.to_bytes(8, "big")
+        plain = self.cipher.decrypt(nonce, data, kind)
+        self.received += 1
+        return plain
+
+    def encrypt(self, kind, data):
+        nonce = self.outgoing + self.sent.to_bytes(8, "big")
+        encrypted = self.cipher.encrypt(nonce, data, kind)
+        self.sent += 1
+        return encrypted

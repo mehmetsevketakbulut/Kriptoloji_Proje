@@ -4,30 +4,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from protokol import MAX_PAYLOAD, read_frame, write_frame, close
-
-
-class SecureChannel:
-    def __init__(self, key):
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-        if len(key) != 16:
-            raise ValueError("Oturum anahtarı 16 bayt olmalı.")
-        self.cipher = AESGCM(key)
-        self.received = 0
-        self.sent = 0
-
-    def decrypt(self, kind, data):
-        nonce = b"CLNT" + self.received.to_bytes(8, "big")
-        plain = self.cipher.decrypt(nonce, data, kind)
-        self.received += 1
-        return plain
-
-    def encrypt(self, kind, data):
-        nonce = b"SRVR" + self.sent.to_bytes(8, "big")
-        encrypted = self.cipher.encrypt(nonce, data, kind)
-        self.sent += 1
-        return encrypted
+from protokol import MAX_PAYLOAD, SecureChannel, read_frame, write_frame, close
 
 
 async def relay(reader, destination, incoming=None, outgoing=None):
