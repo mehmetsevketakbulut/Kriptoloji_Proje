@@ -25,60 +25,72 @@ Bu projede iki istemcinin bir sunucu üzerinden metin ve PDF dosyası paylaşabi
 
 İki istemci de aynı sunucuya bağlanır. Sunucu, aldığı metni terminalde gösterir veya PDF dosyasını kaydeder ve içeriği diğer istemciye iletir. Alıcı, metni gösterdikten veya dosyayı kaydettikten sonra sunucu üzerinden göndericiye bir alındı onayı (ACK) yollar.
 
-İlk sürümde şifresiz metin ve PDF aktarımı çalışmaktadır. Yerel denemede PDF'nin sunucuya ve alıcıya özgün dosyayla aynı bayt dizisiyle ulaştığı ve göndericinin ACK aldığı doğrulanmıştır. Bu sürüm her bağlantı çiftinde tek bir aktarım yapar ve PDF boyutunu 32 MiB ile sınırlar.
+Şifresiz aktarım ve AES-128-GCM ile şifreli aktarım desteklenir. Sunucu iki istemci bağlanınca her biriyle ayrı bir oturum anahtarı kurar. Göndericiden aldığı veriyi doğrulayıp çözer, ardından alıcının anahtarıyla yeniden şifreler. Her bağlantı çifti bir metin veya en fazla 32 MiB büyüklüğünde bir PDF aktarır.
 
-## Güvenli mod ve ölçüm planı
+## Kurulum ve çalıştırma
 
-Güvenli modda her istemci ile sunucu arasında ayrı bir AES-128 oturum anahtarı kullanılacaktır. Sunucu gelen veriyi gönderen istemcinin oturum anahtarıyla çözecek ve alıcıya kendi oturum anahtarıyla yeniden şifreleyerek iletecektir.
+Uygulama Python 3.11 ile geliştirilmiştir. Güvenli mod ve testler için her iki bilgisayarda da `python -m pip install cryptography` komutu kullanılır.
 
-RSA-2048, Diffie–Hellman (2048 bit), ECDH ve ML-KEM-768 yöntemleri anahtar paylaşımı için karşılaştırılacaktır. Her yöntem için on denemede anahtar üretim süresi, anahtar paylaşım süresi ve paylaşım sırasında ağda taşınan bayt miktarı ölçülecektir. Manuel AES-128 uygulamasının çıktısı aynı girdi için kütüphane çıktısıyla karşılaştırılacaktır. Şifresiz ve şifreli aktarım kayıtları sunucu ve istemci tarafında Wireshark ile alınacaktır.
+### Tek bilgisayarda deneme
 
-## Çalıştırma
-
-Python 3.11 yeterlidir. Yerel metin denemesinde aşağıdaki komutlar ayrı terminallerde sırasıyla çalıştırılır.
+Her satır ayrı bir terminalde çalıştırılır. Sunucu yeni aktarımlar için açık kalır. Güvenli modda varsayılan yöntem RSA-2048'dir.
 
 ```powershell
-python proje.py server
-python proje.py receive
-python proje.py send --text "Deneme mesajı"
+python proje.py server --secure
+python proje.py receive --secure
+python proje.py send --secure --text "Merhaba"
 ```
 
-PDF aktarımında sunucu çalışırken alıcı yeniden başlatılır. Gönderici komutunda örnek PDF'nin yolu kullanılır.
+PDF aktarımı için alıcı tekrar başlatılır. Çıktı adı henüz var olmayan bir dosyayı göstermelidir.
 
 ```powershell
-python proje.py receive --output alinan.pdf
-python proje.py send --pdf "ornek.pdf"
+python proje.py receive --secure --output alinan.pdf
+python proje.py send --secure --pdf ornek.pdf
 ```
 
-İki bilgisayarlı kurulumda sunucu ilk bilgisayarda `python proje.py server --host 0.0.0.0` komutuyla başlatılır. İkinci bilgisayarda alıcı ve gönderici komutlarının her birine `--host SUNUCU_LAN_IP` eklenir.
+Şifresiz denemede sunucu ve iki istemci de `--secure` olmadan başlatılır.
 
-## Sunucu uygulaması ve entegrasyon
+### İki bilgisayarda DH-2048 ile deneme
 
-Sunucu kodu `sunucu.py`, ortak TCP çerçevesi `protokol.py`, kütüphanesiz AES-128 blok işlemleri `manuel_aes.py` içindedir. Şifresiz istemcinin tek iletilik PDF aktarımı desteklenir. Sunucu ayrıca PDF başlangıcı (`B`), veri parçası (`D`) ve bitiş (`E`) iletilerini kabul eder. Başlangıç ve bitiş gövdeleri boştur. Sunucu, parçaları geçici dosyaya yazar ve bitişte PDF olarak kaydeder. Yarım kalan parçalı aktarım silinir.
+Sunucu bilgisayarında ilk komut, istemci bilgisayarında diğer iki komut ayrı terminallerde çalıştırılır. Örnekteki `192.168.1.20` yerine sunucunun yerel IPv4 adresi kullanılır. Varsayılan TCP portu 8765'tir.
 
-Güvenli sunucu `python proje.py server --secure` ile başlatılır. Bu mod için İsmail'in `anahtar_dagitimi.py` modülündeki `async server_handshake(reader, writer)` işlevi her bağlantıya yeni bir 16 baytlık anahtar döndürmelidir. Sunucu iki istemci bağlandığında iki el sıkışmasını başlatır. İstemci, aynı modülden `async client_handshake(reader, writer)` çağırır ve her bağlantı için 16 baytlık yeni bir anahtar bekler. Bu işlev adı geçicidir. Anahtar dağıtım modülü gelene kadar güvenli mod yalnızca test anahtarlarıyla sınanmıştır.
-
-İki ayrı terminalde önce alıcıyı, sonra göndericiyi başlatın. İki bilgisayarda çalışırken sunucuya `--host 0.0.0.0`, her iki istemciye de `--host SUNUCU_LAN_IP` ekleyin.
-
-```bash
-python3 proje.py receive --secure
-python3 proje.py send --secure --text "Merhaba"
+```powershell
+python proje.py server --host 0.0.0.0 --secure --yontem DH-2048
+python proje.py receive --host 192.168.1.20 --secure
+python proje.py send --host 192.168.1.20 --secure --text "Merhaba"
 ```
 
-PDF için alıcıyı yeniden başlatın ve yeni bir çıktı adı seçin. İstemci iki modda da PDF’yi 64 KiB parçalarla gönderir. Alıcı bitiş iletisini alıp dosyayı kaydettikten sonra ACK gönderir.
+Wireshark'ta her iki bilgisayarın etkin ağ arayüzünde bağlantı kurulmadan önce kayıt başlatılır. `tcp.port == 8765` görüntüleme filtresi uygulama trafiğini gösterir. Şifresiz ve güvenli denemelerde aynı metin kullanılır, kayıtlar ayrı saklanır.
 
-```bash
-python3 proje.py receive --secure --output alinan.pdf
-python3 proje.py send --secure --pdf ornek.pdf
-```
+## Anahtar dağıtımı
+
+Anahtar dağıtımı `anahtar_dagitimi.py` içindedir. El sıkışma, şifreli kayıtlardan önce aynı TCP bağlantısında bir kez yapılır. İletileri uygulamanın metin, PDF ve ACK çerçevelerinden ayrıdır: bir bayt yöntem kimliği, dört bayt big-endian uzunluk ve gövde.
+
+| Yöntem | Nasıl çalışır |
+| --- | --- |
+| `RSA-2048` (varsayılan) | Sunucu her bağlantıda yeni bir RSA-2048 anahtar çifti üretir ve açık anahtarını gönderir. İstemci rastgele 16 baytlık AES-128 anahtarını RSA-OAEP (SHA-256) ile şifreleyip yollar. |
+| `DH-2048` | RFC 3526'daki 2048 bitlik MODP grubu (grup 14, g = 2). İki taraf da her bağlantıda yeni bir geçici anahtar çifti üretir ve 256 baytlık açık değerini gönderir. Ortak sır HKDF-SHA256 ile 16 baytlık AES-128 anahtarına indirgenir. |
+
+Sunucu yöntemi ilk iletide bildirir. İstemci bu yöntemi otomatik kullanır. İstemcide de `--yontem` belirtilirse yalnızca bu yöntem kabul edilir. `server_handshake` ve `client_handshake` aynı TCP bağlantısı üzerinden çalışır.
+
+İki işlev de 16 baytlık anahtar döndürür ve terminale yöntemi ve anahtarın SHA-256 parmak izinin ilk sekiz hanesini yazar. Aynı bağlantının iki ucunda parmak izi aynı, iki farklı bağlantıda farklı olmalıdır. İsteğe bağlı `olcum={}` sözlüğü verilirse yöntem, anahtar üretim süresi, anahtar paylaşım süresi (ms) ve gönderilen/alınan bayt sayısı bu sözlüğe yazılır.
+
+Sunucunun kimliği doğrulanmaz (sertifika ya da imza yok). Yöntemler pasif dinlemeye karşı korur, araya giren etkin saldırgana karşı korumaz.
+
+## Veri aktarımı
+
+İstemci PDF'yi 64 KiB parçalarla gönderir. Sunucu ve alıcı başlangıç (`B`), veri (`D`) ve bitiş (`E`) iletilerini işler. Alıcı dosyayı kaydettikten sonra ACK gönderir. Sunucu yarım kalan parçalı aktarımların geçici dosyalarını siler.
 
 Arda'nın istemcisi ve sunucu aynı kayıt biçimini kullanır. Başlık, bir bayt ileti türü ve dört bayt big-endian gövde uzunluğudur. Güvenli modda gövde AES-128-GCM şifreli verisi ve 16 baytlık doğrulama etiketidir. Tür baytı ek doğrulanan veridir. Her bağlantı ve yön için sayaç sıfırdan başlar ve her kayıtta bir artar. 12 baytlık nonce, istemciden gönderimde ASCII `CLNT`, sunucudan gönderimde `SRVR` ve ardından sekiz baytlık big-endian sayaçtan oluşur. ACK dahil tüm kayıtlar aynı kurala uyar. Her yeni oturumda yeni anahtar kullanılır.
 
-### Yerel doğrulama
+## Yerel doğrulama
 
 ```powershell
-python -m pip install cryptography
-python -m unittest -v test_sunucu
+python -m unittest discover -v
 ```
 
 Manuel AES testi, 16 baytlık tek blok üzerinde IV ve padding kullanmadan bilinen AES-128 test vektörünü ve kütüphanenin ECB blok çıktısını karşılaştırır. Ağ aktarımı ise GCM kullanır. Sunucu testi iki ayrı oturum anahtarıyla metin, parçalı PDF, ters yönde ACK ve geçersiz doğrulama etiketi durumunu sınar. Test anahtarları her çalıştırmada yeniden üretilir. Bu test için iki bağlantı aynı bilgisayarda açılır.
+
+## Kalan çalışmalar
+
+ECDH ve ML-KEM-768 eklendikten sonra dört yöntem için onar ölçümün ortalamaları karşılaştırılacak. İki bilgisayardaki Wireshark kayıtlarıyla birlikte süreler ve ağda taşınan bayt miktarları teknik raporda sunulacak.
