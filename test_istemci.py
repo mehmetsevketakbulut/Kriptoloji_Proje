@@ -78,6 +78,19 @@ class IstemciTesti(unittest.IsolatedAsyncioTestCase):
         (self.folder / "ornek.pdf").write_bytes(b"%PDF-1.4\nyeni dosya")
         received, sent = await self.transfer(port, port, "--pdf", "ornek.pdf")
         self.assertNotEqual(received[0], 0)
+        self.assertIn("--output", received[1])
         self.assertEqual(output.read_bytes(), b"eski dosya")
         self.assertNotEqual(sent[0], 0)
+        self.assertIn("Teslim onayı (ACK) alınmadan", sent[1])
         self.assertNotIn("Alıcı onayladı.", sent[1])
+
+    async def test_yontem_uyusmazliginda_teslim_onaylanmaz(self):
+        _, port = await self.start_server("--secure", "--yontem", "DH-2048")
+        receiver = port + ["--secure"]
+        sender = port + ["--secure", "--yontem", "RSA-2048"]
+        received, sent = await self.transfer(receiver, sender, "--text", "Merhaba")
+        self.assertNotEqual(sent[0], 0)
+        self.assertIn("uyuşmuyor", sent[1])
+        self.assertNotIn("Alıcı onayladı.", sent[1])
+        self.assertNotEqual(received[0], 0)
+        self.assertNotIn("Merhaba", received[1])

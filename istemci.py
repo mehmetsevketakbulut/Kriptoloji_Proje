@@ -87,8 +87,16 @@ async def client(args, establish_key=None):
                 await send_pdf(args.pdf, send)
             else:
                 await send(b"T", args.text.encode("utf-8"))
-            if await receive() != (b"A", b""):
+            try:
+                ack = await receive()
+            except (asyncio.IncompleteReadError, ConnectionError) as error:
+                raise EOFError("Teslim onayı (ACK) alınmadan bağlantı kapandı.") from error
+            if ack != (b"A", b""):
                 raise ValueError("ACK bekleniyordu.")
             print("Alıcı onayladı.")
+    except FileExistsError as error:
+        raise ValueError(f"{error.filename!r} zaten var. --output ile farklı bir dosya adı seçin.") from error
+    except asyncio.IncompleteReadError as error:
+        raise EOFError("Aktarım tamamlanmadan bağlantı kapandı.") from error
     finally:
         await close(writer)
