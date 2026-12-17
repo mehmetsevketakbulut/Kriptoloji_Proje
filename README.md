@@ -54,12 +54,22 @@ python proje.py send --pdf "ornek.pdf"
 
 ## Anahtar dağıtımı
 
-Anahtar dağıtımı `anahtar_dagitimi.py` içindedir. İlk yöntem RSA-2048'dir (RSA-OAEP, SHA-256). Her bağlantıda sunucu yeni bir RSA-2048 anahtar çifti üretir ve açık anahtarını gönderir. İstemci rastgele 16 baytlık AES-128 anahtarı üretir, bu anahtarı açık anahtarla şifreleyip sunucuya yollar. El sıkışma, şifreli kayıtlardan önce aynı TCP bağlantısında bir kez yapılır. İletileri uygulamanın metin, PDF ve ACK çerçevelerinden ayrıdır: bir bayt yöntem kimliği, dört bayt big-endian uzunluk ve gövde.
+Anahtar dağıtımı `anahtar_dagitimi.py` içindedir. El sıkışma, şifreli kayıtlardan önce aynı TCP bağlantısında bir kez yapılır. İletileri uygulamanın metin, PDF ve ACK çerçevelerinden ayrıdır: bir bayt yöntem kimliği, dört bayt big-endian uzunluk ve gövde.
 
-- Sunucu: `key = await server_handshake(reader, writer)`
-- İstemci: `key = await client_handshake(reader, writer)` (bağlantı açılır açılmaz, ilk kayıttan önce)
+| Yöntem | Nasıl çalışır |
+| --- | --- |
+| `RSA-2048` (varsayılan) | Sunucu her bağlantıda yeni bir RSA-2048 anahtar çifti üretir ve açık anahtarını gönderir. İstemci rastgele 16 baytlık AES-128 anahtarını RSA-OAEP (SHA-256) ile şifreleyip yollar. |
+| `DH-2048` | RFC 3526'daki 2048 bitlik MODP grubu (grup 14, g = 2). İki taraf da her bağlantıda yeni bir geçici anahtar çifti üretir ve 256 baytlık açık değerini gönderir. Ortak sır HKDF-SHA256 ile 16 baytlık AES-128 anahtarına indirgenir. |
 
-İki işlev de 16 baytlık anahtar döndürür ve terminale anahtarın SHA-256 parmak izinin ilk sekiz hanesini yazar. Aynı bağlantının iki ucunda parmak izi aynı, iki farklı bağlantıda farklı olmalıdır. İsteğe bağlı `olcum={}` sözlüğü verilirse anahtar üretim süresi, anahtar paylaşım süresi (ms) ve gönderilen/alınan bayt sayısı bu sözlüğe yazılır.
+Yöntemi sunucu seçer ve ilk iletiyle bildirir.
+
+- Sunucu: `key = await server_handshake(reader, writer, yontem="DH-2048")`. `yontem` verilmezse RSA-2048 kullanılır.
+- İstemci: `key = await client_handshake(reader, writer)`. Bağlantı açılır açılmaz, ilk kayıttan önce çağrılır. `yontem` verilmezse sunucunun yöntemi kullanılır. Verilirse sunucununkiyle aynı olmalıdır, değilse `ValueError` oluşur.
+- Seçenekler: `anahtar_dagitimi.YONTEMLER`.
+
+İki işlev de 16 baytlık anahtar döndürür ve terminale yöntemi ve anahtarın SHA-256 parmak izinin ilk sekiz hanesini yazar. Aynı bağlantının iki ucunda parmak izi aynı, iki farklı bağlantıda farklı olmalıdır. İsteğe bağlı `olcum={}` sözlüğü verilirse yöntem, anahtar üretim süresi, anahtar paylaşım süresi (ms) ve gönderilen/alınan bayt sayısı bu sözlüğe yazılır.
+
+Sunucunun kimliği doğrulanmaz (sertifika ya da imza yok). Yöntemler pasif dinlemeye karşı korur, araya giren etkin saldırgana karşı korumaz.
 
 ```powershell
 python -m unittest -v test_anahtar_dagitimi

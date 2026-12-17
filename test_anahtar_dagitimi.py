@@ -1,50 +1,123 @@
 import asyncio
+import random
 import unittest
 
-from anahtar_dagitimi import client_handshake, server_handshake
+import anahtar_dagitimi
+from anahtar_dagitimi import YONTEMLER, client_handshake, server_handshake
 
 
-class RSAHandshake(unittest.IsolatedAsyncioTestCase):
-    async def _baglantilar(self, adet):
-        """Yerel bir sunucuya adet kadar istemci bağlar; (istemci, sunucu) anahtar ve ölçümlerini döndürür."""
+def _olasi_asal(n, tur=40):
+    """Miller–Rabin asallık sınaması."""
+    if n % 2 == 0:
+        return n == 2
+    d, s = n - 1, 0
+    while d % 2 == 0:
+        d, s = d // 2, s + 1
+    rastgele = random.Random(2048)
+    for _ in range(tur):
+        x = pow(rastgele.randrange(2, n - 1), d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(s - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+class _Baglanti(unittest.IsolatedAsyncioTestCase):
+    async def _baglantilar(self, adet, sunucu_yontemi, istemci_yontemi=None):
+        """Yerel sunucuya adet kadar istemci bağlar; (istemci, sunucu, istemci ölçümü, sunucu ölçümü) döndürür."""
         sunucu_sonuclari = asyncio.Queue()
 
         async def handle(reader, writer):
             olcum = {}
-            anahtar = await server_handshake(reader, writer, olcum)
-            await sunucu_sonuclari.put((writer.get_extra_info("peername"), anahtar, olcum))
-            writer.close()
+            try:
+                anahtar = await server_handshake(reader, writer, olcum, yontem=sunucu_yontemi)
+                await sunucu_sonuclari.put((writer.get_extra_info("peername"), anahtar, olcum))
+            except (ValueError, asyncio.IncompleteReadError) as hata:
+                await sunucu_sonuclari.put(hata)
+            finally:
+                writer.close()
 
         server = await asyncio.start_server(handle, "127.0.0.1", 0)
         sonuclar = []
         async with server:
             for _ in range(adet):
                 reader, writer = await asyncio.open_connection(*server.sockets[0].getsockname()[:2])
-                olcum = {}
-                istemci = await asyncio.wait_for(client_handshake(reader, writer, olcum), 10)
-                adres, sunucu, sunucu_olcum = await asyncio.wait_for(sunucu_sonuclari.get(), 10)
-                self.assertEqual(adres, writer.get_extra_info("sockname"))
-                sonuclar.append((istemci, sunucu, olcum, sunucu_olcum))
-                writer.close()
-                await writer.wait_closed()
+                try:
+                    olcum = {}
+                    istemci = await asyncio.wait_for(
+                        client_handshake(reader, writer, olcum, yontem=istemci_yontemi), 10)
+                    adres, sunucu, sunucu_olcum = await asyncio.wait_for(sunucu_sonuclari.get(), 10)
+                    self.assertEqual(adres, writer.get_extra_info("sockname"))
+                    sonuclar.append((istemci, sunucu, olcum, sunucu_olcum))
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
         return sonuclar
 
+
+class Yontemler(_Baglanti):
     async def test_ayni_anahtar_ve_olcum(self):
-        (istemci, sunucu, istemci_olcum, sunucu_olcum), = await self._baglantilar(1)
-        self.assertEqual(len(istemci), 16)
-        self.assertEqual(istemci, sunucu)
-        for olcum in (sunucu_olcum, istemci_olcum):
-            self.assertEqual(olcum["yontem"], "RSA-2048")
-            self.assertGreater(olcum["anahtar_paylasim_ms"], 0)
-        # İki tarafın saydığı trafik birbirini tutmalı.
-        self.assertEqual(sunucu_olcum["gonderilen_bayt"], istemci_olcum["alinan_bayt"])
-        self.assertEqual(sunucu_olcum["alinan_bayt"], istemci_olcum["gonderilen_bayt"])
+        for yontem in YONTEMLER:
+            with self.subTest(yontem=yontem):
+                (istemci, sunucu, istemci_olcum, sunucu_olcum), = await self._baglantilar(1, yontem)
+                self.assertEqual(len(istemci), 16)
+                self.assertEqual(istemci, sunucu)
+                for olcum in (sunucu_olcum, istemci_olcum):
+                    self.assertEqual(olcum["yontem"], yontem)
+                    self.assertGreater(olcum["anahtar_paylasim_ms"], 0)
+                # İki tarafın saydığı trafik birbirini tutmalı.
+                self.assertEqual(sunucu_olcum["gonderilen_bayt"], istemci_olcum["alinan_bayt"])
+                self.assertEqual(sunucu_olcum["alinan_bayt"], istemci_olcum["gonderilen_bayt"])
 
     async def test_iki_baglanti_ayri_anahtar(self):
-        birinci, ikinci = await self._baglantilar(2)
-        for istemci, sunucu, _, _ in (birinci, ikinci):
-            self.assertEqual(istemci, sunucu)
-        self.assertNotEqual(birinci[0], ikinci[0])
+        for yontem in YONTEMLER:
+            with self.subTest(yontem=yontem):
+                birinci, ikinci = await self._baglantilar(2, yontem)
+                for istemci, sunucu, _, _ in (birinci, ikinci):
+                    self.assertEqual(istemci, sunucu)
+                self.assertNotEqual(birinci[0], ikinci[0])
+
+    async def test_istemci_yontemi_secerse(self):
+        (istemci, sunucu, olcum, _), = await self._baglantilar(1, "DH-2048", "DH-2048")
+        self.assertEqual(istemci, sunucu)
+        self.assertEqual(olcum["yontem"], "DH-2048")
+
+    async def test_yontem_uyusmazligi(self):
+        with self.assertRaisesRegex(ValueError, "uyuşmuyor"):
+            await self._baglantilar(1, "DH-2048", "RSA-2048")
+
+    async def test_varsayilan_rsa(self):
+        # Sunucu kodu yöntem vermeden çağırıyor; varsayılan RSA-2048 olmalı.
+        self.assertEqual(anahtar_dagitimi.VARSAYILAN_YONTEM, "RSA-2048")
+        (_, _, olcum, _), = await self._baglantilar(1, anahtar_dagitimi.VARSAYILAN_YONTEM)
+        self.assertEqual(olcum["yontem"], "RSA-2048")
+
+
+class DH2048(unittest.TestCase):
+    def test_grup_parametreleri(self):
+        p = anahtar_dagitimi._DH_P
+        self.assertEqual(p.bit_length(), 2048)
+        self.assertEqual(anahtar_dagitimi._DH_G, 2)
+        # RFC 3526: p = 2^2048 - 2^1984 - 1 + 2^64 * (floor(2^1918 * pi) + 124476)
+        self.assertEqual(p >> 1984, (1 << 64) - 1)
+        self.assertEqual(p & ((1 << 64) - 1), (1 << 64) - 1)
+        self.assertTrue(_olasi_asal(p))
+        self.assertTrue(_olasi_asal((p - 1) // 2))
+
+    def test_gecersiz_acik_deger(self):
+        p = anahtar_dagitimi._DH_P
+        for y in (0, 1, p - 1, p, p + 1):
+            with self.subTest(y=y):
+                govde = (y % (1 << 2048)).to_bytes(256, "big")
+                with self.assertRaises(ValueError):
+                    anahtar_dagitimi._dh_karsi_anahtar(govde)
+        with self.assertRaises(ValueError):
+            anahtar_dagitimi._dh_karsi_anahtar(b"\x02" * 255)
 
 
 if __name__ == "__main__":
