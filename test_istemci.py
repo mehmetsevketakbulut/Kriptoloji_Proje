@@ -19,7 +19,7 @@ class IstemciTesti(unittest.IsolatedAsyncioTestCase):
 
     async def start(self, *args):
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-B", str(PROGRAM), *args, cwd=self.folder,
+            sys.executable, "-B", "-X", "utf8", str(PROGRAM), *args, cwd=self.folder,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
         self.addAsyncCleanup(self.stop, process)
