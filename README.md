@@ -95,6 +95,15 @@ python -m unittest discover -v
 
 Manuel AES testi, 16 baytlık tek blok üzerinde IV ve padding kullanmadan bilinen AES-128 test vektörünü ve kütüphanenin ECB blok çıktısını karşılaştırır. Ağ aktarımı ise GCM kullanır. Sunucu testi iki ayrı oturum anahtarıyla metin, parçalı PDF, ters yönde ACK ve geçersiz doğrulama etiketi durumunu sınar. Test anahtarları her çalıştırmada yeniden üretilir. Bu test için iki bağlantı aynı bilgisayarda açılır.
 
-## Kalan çalışmalar
+## Yerel performans ölçümü
 
-Dört yöntem için onar ölçümün ortalamaları karşılaştırılacak. İki bilgisayardaki Wireshark kayıtlarıyla birlikte süreler ve ağda taşınan bayt miktarları teknik raporda sunulacak.
+Windows üzerinde Python 3.11 ve cryptography 51.0.1 ile doğrulanan kurulum ve ölçüm komutları aşağıdadır.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install cryptography==51.0.1
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe performans.py
+```
+
+Her turda dört yöntem sırayla yeni bir yerel TCP bağlantısında çalışır. On turun ham değerleri zaman damgalı bir CSV dosyasına yazılır. Üretim süresi sunucunun anahtar çiftini oluşturma süresidir. El sıkışması sunucunun anahtar üretimine başlamasından oturum anahtarını elde etmesine kadar sürer ve üretim süresini içerir. TCP bağlantı kurulumu ölçümün dışındadır. Bayt toplamı iki yöndeki uygulama verisini, beşer baytlık ileti başlıklarıyla birlikte kapsar. TCP/IP ve bağlantı katmanı başlıkları hariçtir.

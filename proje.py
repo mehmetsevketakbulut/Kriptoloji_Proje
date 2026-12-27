@@ -16,7 +16,7 @@ def main():
         command.add_argument("--secure", action="store_true", help="Oturum anahtarıyla AES-GCM kullan")
         command.add_argument(
             "--yontem", "--method", type=str.upper,
-            help="Güvenli modda anahtar dağıtım yöntemi (RSA-2048 veya DH-2048)",
+            help="Anahtar dağıtımı: RSA-2048, DH-2048, ECDH veya ML-KEM-768",
         )
         if name == "send":
             payload = command.add_mutually_exclusive_group(required=True)

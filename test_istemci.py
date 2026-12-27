@@ -17,10 +17,10 @@ class IstemciTesti(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
 
-    async def start(self, *args):
+    async def start(self, *args, stderr=asyncio.subprocess.STDOUT):
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-X", "utf8", str(PROGRAM), *args, cwd=self.folder,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            stdout=asyncio.subprocess.PIPE, stderr=stderr,
         )
         self.addAsyncCleanup(self.stop, process)
         return process
@@ -31,7 +31,8 @@ class IstemciTesti(unittest.IsolatedAsyncioTestCase):
             await process.wait()
 
     async def start_server(self, *options):
-        server = await self.start("server", "--port", "0", *options)
+        # Kütüphane uyarıları sunucunun adres satırına karışmasın.
+        server = await self.start("server", "--port", "0", *options, stderr=None)
         line = await asyncio.wait_for(server.stdout.readline(), timeout=10)
         self.assertTrue(line.startswith(b"Dinleniyor:"), line)
         address = ast.literal_eval(line.decode().split(": ", 1)[1])
