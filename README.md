@@ -70,6 +70,10 @@ Anahtar dağıtımı `anahtar_dagitimi.py` içindedir. El sıkışma, şifreli k
 | --- | --- |
 | `RSA-2048` (varsayılan) | Sunucu her bağlantıda yeni bir RSA-2048 anahtar çifti üretir ve açık anahtarını gönderir. İstemci rastgele 16 baytlık AES-128 anahtarını RSA-OAEP (SHA-256) ile şifreleyip yollar. |
 | `DH-2048` | RFC 3526'daki 2048 bitlik MODP grubu (grup 14, g = 2). İki taraf da her bağlantıda yeni bir geçici anahtar çifti üretir ve 256 baytlık açık değerini gönderir. Ortak sır HKDF-SHA256 ile 16 baytlık AES-128 anahtarına indirgenir. |
+| `ECDH` | NIST P-256 eğrisi üzerinde Diffie–Hellman. Akış DH-2048 ile aynıdır, açık değer 65 baytlık eğri noktasıdır. |
+| `ML-KEM-768` | Kuantum sonrası anahtar kapsülleme (Kyber, FIPS 203). Sunucu her bağlantıda yeni bir anahtar çifti üretip 1184 baytlık açık anahtarını gönderir. İstemci bir ortak sır kapsülleyip 1088 baytlık şifreli metni yollar. Ortak sır HKDF-SHA256 ile 16 baytlık AES-128 anahtarına indirgenir. |
+
+ML-KEM-768 için iki tarafta da `cryptography` 48 veya üstü gerekir: `python -m pip install --upgrade cryptography`. Daha eski sürümlerde yöntem listede görünmez, diğer üçü çalışır.
 
 Sunucu yöntemi ilk iletide bildirir. İstemci bu yöntemi otomatik kullanır. İstemcide de `--yontem` belirtilirse yalnızca bu yöntem kabul edilir. `server_handshake` ve `client_handshake` aynı TCP bağlantısı üzerinden çalışır.
 
@@ -93,4 +97,4 @@ Manuel AES testi, 16 baytlık tek blok üzerinde IV ve padding kullanmadan bilin
 
 ## Kalan çalışmalar
 
-ECDH ve ML-KEM-768 eklendikten sonra dört yöntem için onar ölçümün ortalamaları karşılaştırılacak. İki bilgisayardaki Wireshark kayıtlarıyla birlikte süreler ve ağda taşınan bayt miktarları teknik raporda sunulacak.
+Dört yöntem için onar ölçümün ortalamaları karşılaştırılacak. İki bilgisayardaki Wireshark kayıtlarıyla birlikte süreler ve ağda taşınan bayt miktarları teknik raporda sunulacak.

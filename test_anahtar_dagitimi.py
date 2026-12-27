@@ -1,6 +1,7 @@
 import asyncio
 import random
 import unittest
+from unittest import mock
 
 import anahtar_dagitimi
 from anahtar_dagitimi import YONTEMLER, client_handshake, server_handshake
@@ -91,6 +92,16 @@ class Yontemler(_Baglanti):
         with self.assertRaisesRegex(ValueError, "uyuşmuyor"):
             await self._baglantilar(1, "DH-2048", "RSA-2048")
 
+    async def test_el_sikisma_boylari(self):
+        # Gövde + 5 baytlık başlık; sunucunun ve istemcinin gönderdiği.
+        beklenen = {"DH-2048": (261, 261), "ECDH": (70, 70), "ML-KEM-768": (1189, 1093)}
+        for yontem, boylar in beklenen.items():
+            if yontem not in YONTEMLER:
+                continue
+            with self.subTest(yontem=yontem):
+                (_, _, olcum, _), = await self._baglantilar(1, yontem)
+                self.assertEqual((olcum["alinan_bayt"], olcum["gonderilen_bayt"]), boylar)
+
     async def test_varsayilan_rsa(self):
         # Sunucu kodu yöntem vermeden çağırıyor; varsayılan RSA-2048 olmalı.
         self.assertEqual(anahtar_dagitimi.VARSAYILAN_YONTEM, "RSA-2048")
@@ -118,6 +129,53 @@ class DH2048(unittest.TestCase):
                     anahtar_dagitimi._dh_karsi_anahtar(govde)
         with self.assertRaises(ValueError):
             anahtar_dagitimi._dh_karsi_anahtar(b"\x02" * 255)
+
+
+class ECDH(unittest.TestCase):
+    def test_gecersiz_acik_deger(self):
+        gecerli = anahtar_dagitimi._ecdh_acik_deger(
+            anahtar_dagitimi.ec.generate_private_key(anahtar_dagitimi._EGRI))
+        anahtar_dagitimi._ecdh_karsi_anahtar(gecerli)
+        egri_disi = gecerli[:-1] + bytes([gecerli[-1] ^ 1])
+        for govde in (b"", b"\x00", gecerli[:-1], gecerli + b"\x00", b"\x04" + bytes(64), egri_disi):
+            with self.subTest(boy=len(govde)):
+                with self.assertRaises(ValueError):
+                    anahtar_dagitimi._ecdh_karsi_anahtar(govde)
+
+
+class _SahteBaglanti:
+    """El sıkışmaya hazır bir ileti verir, gönderilenleri biriktirir."""
+
+    def __init__(self, yontem, gelen):
+        self.yontem = yontem
+        self.gelen = gelen
+        self.giden = []
+
+    async def al(self):
+        return self.gelen
+
+    async def gonder(self, govde):
+        self.giden.append(govde)
+
+
+@unittest.skipIf(anahtar_dagitimi.mlkem is None, "cryptography sürümü ML-KEM desteklemiyor")
+class MLKEM768(unittest.IsolatedAsyncioTestCase):
+    async def test_gecersiz_boylar(self):
+        for boy in (0, 1183, 1185):
+            with self.subTest(acik=boy), self.assertRaises(ValueError):
+                await anahtar_dagitimi._mlkem_istemci(_SahteBaglanti("ML-KEM-768", b""), bytes(boy))
+        for boy in (0, 1087, 1089):
+            with self.subTest(kapsul=boy), self.assertRaises(ValueError):
+                await anahtar_dagitimi._mlkem_sunucu(_SahteBaglanti("ML-KEM-768", bytes(boy)))
+
+
+class MLKEMDestegiYok(unittest.IsolatedAsyncioTestCase):
+    async def test_istemci_guncelleme_ister(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(anahtar_dagitimi._BASLIK.pack(4, 1184) + bytes(1184))
+        with mock.patch.object(anahtar_dagitimi, "mlkem", None):
+            with self.assertRaisesRegex(ValueError, "upgrade cryptography"):
+                await client_handshake(reader, None)
 
 
 if __name__ == "__main__":

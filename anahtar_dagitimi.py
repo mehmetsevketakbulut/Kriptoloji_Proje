@@ -7,6 +7,13 @@ Desteklenen yöntemler:
   DH-2048   Diffie–Hellman, RFC 3526'daki 2048 bitlik MODP grubu (grup 14, g = 2). İki taraf da
             her bağlantıda yeni bir geçici anahtar çifti üretir ve açık değerini (256 bayt)
             gönderir. Ortak sır HKDF-SHA256 ile 16 baytlık AES-128 anahtarına indirgenir.
+  ECDH      Eliptik eğri Diffie–Hellman, NIST P-256 eğrisi. Akış DH-2048 ile aynıdır, açık değer
+            65 baytlık sıkıştırılmamış eğri noktasıdır.
+  ML-KEM-768  Kuantum sonrası anahtar kapsülleme (Kyber, FIPS 203). Sunucu her bağlantıda yeni bir
+            anahtar çifti üretip 1184 baytlık açık anahtarını gönderir. İstemci bununla bir ortak
+            sır kapsüller ve 1088 baytlık şifreli metni yollar. Sunucu özel anahtarıyla aynı sırrı
+            elde eder. Sır yine HKDF-SHA256 ile AES-128 anahtarına indirgenir. Kurulu
+            cryptography sürümü ML-KEM desteklemiyorsa yöntem listede yer almaz.
 
 Yöntemi sunucu seçer ve ilk iletiyle bildirir. İstemci yöntem verirse sunucununkiyle aynı
 olmalıdır, vermezse sunucunun yöntemini kullanır.
@@ -23,12 +30,23 @@ import os
 import struct
 import time
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import dh, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import dh, ec, padding, rsa
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+try:
+    from cryptography.hazmat.primitives.asymmetric import mlkem
+
+    mlkem.MLKEM768PrivateKey.generate()  # Bazı sürümlerde modül var ama algoritma yok.
+except (ImportError, UnsupportedAlgorithm):  # Diğer yöntemler çalışmaya devam eder.
+    mlkem = None
+
 ANAHTAR_BOYU = 16
-YONTEMLER = {"RSA-2048": 1, "DH-2048": 2}
+_MLKEM_KIMLIK = 4
+YONTEMLER = {"RSA-2048": 1, "DH-2048": 2, "ECDH": 3}
+if mlkem is not None:
+    YONTEMLER["ML-KEM-768"] = _MLKEM_KIMLIK
 VARSAYILAN_YONTEM = "RSA-2048"
 _YONTEM_ADI = {kimlik: ad for ad, kimlik in YONTEMLER.items()}
 
@@ -77,6 +95,9 @@ class _Sayac:
         kimlik, boy = _BASLIK.unpack(await self.reader.readexactly(_BASLIK.size))
         gelen = _YONTEM_ADI.get(kimlik, f"bilinmeyen ({kimlik})")
         if self.yontem is None:
+            if kimlik == _MLKEM_KIMLIK and mlkem is None:
+                raise ValueError("Sunucu ML-KEM-768 istedi, kurulu cryptography sürümü desteklemiyor. "
+                                 "python -m pip install --upgrade cryptography")
             if kimlik not in _YONTEM_ADI:
                 raise ValueError(f"Sunucu desteklenmeyen bir yöntem istedi: {gelen}.")
             self.yontem = gelen
@@ -140,11 +161,11 @@ def _dh_karsi_anahtar(govde):
     return dh.DHPublicNumbers(y, _DH_SAYILARI).public_key()
 
 
-def _dh_anahtar_turet(ozel, karsi, sunucu_degeri, istemci_degeri):
-    ortak_sir = ozel.exchange(karsi)
-    # İki açık değer de bilgiye katılır; anahtar bu bağlantının iletilerine bağlanır.
+def _anahtar_turet(yontem, ortak_sir, sunucu_iletisi, istemci_iletisi):
+    # İki ileti de bilgiye katılır; anahtar bu bağlantının iletilerine bağlanır.
     return HKDF(algorithm=hashes.SHA256(), length=ANAHTAR_BOYU, salt=None,
-                info=b"kriptoloji DH-2048 AES-128" + sunucu_degeri + istemci_degeri).derive(ortak_sir)
+                info=f"kriptoloji {yontem} AES-128".encode() + sunucu_iletisi + istemci_iletisi
+                ).derive(ortak_sir)
 
 
 async def _dh_sunucu(sayac):
@@ -155,7 +176,7 @@ async def _dh_sunucu(sayac):
     await sayac.gonder(sunucu_degeri)
     istemci_degeri = await sayac.al()
     karsi = _dh_karsi_anahtar(istemci_degeri)
-    return _dh_anahtar_turet(ozel, karsi, sunucu_degeri, istemci_degeri), uretim
+    return _anahtar_turet("DH-2048", ozel.exchange(karsi), sunucu_degeri, istemci_degeri), uretim
 
 
 async def _dh_istemci(sayac, sunucu_degeri):
@@ -165,11 +186,86 @@ async def _dh_istemci(sayac, sunucu_degeri):
     istemci_degeri = _dh_acik_deger(ozel)
     uretim = time.perf_counter() - baslangic
     await sayac.gonder(istemci_degeri)
-    return _dh_anahtar_turet(ozel, karsi, sunucu_degeri, istemci_degeri), uretim
+    return _anahtar_turet("DH-2048", ozel.exchange(karsi), sunucu_degeri, istemci_degeri), uretim
 
 
-_SUNUCU = {"RSA-2048": _rsa_sunucu, "DH-2048": _dh_sunucu}
-_ISTEMCI = {"RSA-2048": _rsa_istemci, "DH-2048": _dh_istemci}
+# --- ECDH (P-256) ---------------------------------------------------------------------------
+
+_EGRI = ec.SECP256R1()
+_NOKTA_BOYU = 65
+
+
+def _ecdh_acik_deger(ozel):
+    return ozel.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+
+
+def _ecdh_karsi_anahtar(govde):
+    if len(govde) != _NOKTA_BOYU:
+        raise ValueError("ECDH açık değeri 65 bayt olmalı.")
+    try:
+        # Noktanın eğri üzerinde olduğunu kütüphane denetler.
+        return ec.EllipticCurvePublicKey.from_encoded_point(_EGRI, govde)
+    except ValueError as hata:
+        raise ValueError("Geçersiz ECDH açık değeri.") from hata
+
+
+async def _ecdh_sunucu(sayac):
+    baslangic = time.perf_counter()
+    ozel = ec.generate_private_key(_EGRI)
+    sunucu_degeri = _ecdh_acik_deger(ozel)
+    uretim = time.perf_counter() - baslangic
+    await sayac.gonder(sunucu_degeri)
+    istemci_degeri = await sayac.al()
+    ortak_sir = ozel.exchange(ec.ECDH(), _ecdh_karsi_anahtar(istemci_degeri))
+    return _anahtar_turet("ECDH", ortak_sir, sunucu_degeri, istemci_degeri), uretim
+
+
+async def _ecdh_istemci(sayac, sunucu_degeri):
+    baslangic = time.perf_counter()
+    karsi = _ecdh_karsi_anahtar(sunucu_degeri)
+    ozel = ec.generate_private_key(_EGRI)
+    istemci_degeri = _ecdh_acik_deger(ozel)
+    uretim = time.perf_counter() - baslangic
+    await sayac.gonder(istemci_degeri)
+    ortak_sir = ozel.exchange(ec.ECDH(), karsi)
+    return _anahtar_turet("ECDH", ortak_sir, sunucu_degeri, istemci_degeri), uretim
+
+
+# --- ML-KEM-768 (Kyber) ---------------------------------------------------------------------
+
+_MLKEM_ACIK_BOYU = 1184
+_MLKEM_KAPSUL_BOYU = 1088
+
+
+async def _mlkem_sunucu(sayac):
+    baslangic = time.perf_counter()
+    ozel = mlkem.MLKEM768PrivateKey.generate()
+    acik = ozel.public_key().public_bytes_raw()
+    uretim = time.perf_counter() - baslangic
+    await sayac.gonder(acik)
+    kapsul = await sayac.al()
+    if len(kapsul) != _MLKEM_KAPSUL_BOYU:
+        raise ValueError("ML-KEM-768 şifreli metni 1088 bayt olmalı.")
+    # Bozulmuş kapsül hata vermez, farklı bir sır üretir (FIPS 203); ilk AES-GCM kaydı reddedilir.
+    return _anahtar_turet("ML-KEM-768", ozel.decapsulate(kapsul), acik, kapsul), uretim
+
+
+async def _mlkem_istemci(sayac, sunucu_iletisi):
+    baslangic = time.perf_counter()
+    if len(sunucu_iletisi) != _MLKEM_ACIK_BOYU:
+        raise ValueError("ML-KEM-768 açık anahtarı 1184 bayt olmalı.")
+    acik = mlkem.MLKEM768PublicKey.from_public_bytes(sunucu_iletisi)
+    ortak_sir, kapsul = acik.encapsulate()
+    uretim = time.perf_counter() - baslangic
+    await sayac.gonder(kapsul)
+    return _anahtar_turet("ML-KEM-768", ortak_sir, sunucu_iletisi, kapsul), uretim
+
+
+_SUNUCU = {"RSA-2048": _rsa_sunucu, "DH-2048": _dh_sunucu, "ECDH": _ecdh_sunucu,
+           "ML-KEM-768": _mlkem_sunucu}
+_ISTEMCI = {"RSA-2048": _rsa_istemci, "DH-2048": _dh_istemci, "ECDH": _ecdh_istemci,
+            "ML-KEM-768": _mlkem_istemci}
 
 
 # --- Ortak giriş noktaları ------------------------------------------------------------------
@@ -189,7 +285,7 @@ def _sonuc(olcum, sayac, taraf, uretim, baslangic):
 async def server_handshake(reader, writer, olcum=None, yontem=VARSAYILAN_YONTEM):
     """Sunucu tarafı. Bu bağlantıya özgü 16 baytlık AES-128 anahtarını döndürür.
 
-    yontem: "RSA-2048" (varsayılan) veya "DH-2048".
+    yontem: "RSA-2048" (varsayılan), "DH-2048", "ECDH" veya "ML-KEM-768".
     olcum bir sözlük verilirse süre (ms) ve bayt ölçümleri içine yazılır.
     """
     _yontemi_dogrula(yontem)
